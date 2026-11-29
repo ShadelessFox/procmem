@@ -17,7 +17,7 @@ public final class StructReader {
         this.layout = layout;
     }
 
-    public <T> T read(StructMember.Field<T> field) {
+    public <T> T read(StructMember.Field<?, T> field) {
         return field.read(pointer, layout);
     }
 }

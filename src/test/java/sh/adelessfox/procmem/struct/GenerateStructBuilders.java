@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 public final class GenerateStructBuilders {
@@ -23,6 +24,8 @@ public final class GenerateStructBuilders {
     private static final ClassName FIELD_NAME = ClassName.get(StructMember.Field.class);
     private static final ClassName STRUCT_TYPE_NAME = ClassName.get(StructType.class);
     private static final ClassName TYPE_SIZED_NAME = ClassName.get(Type.Sized.class);
+    private static final ClassName FUNCTION_NAME = ClassName.get(Function.class);
+    private static final TypeName DEFINITION_TYPE = ParameterizedTypeName.get(ClassName.get(StructDefinition.class), T_NAME);
     private static final TypeVariableName T_NAME = TypeVariableName.get("T");
 
     static void main(String[] args) throws IOException {
@@ -46,10 +49,10 @@ public final class GenerateStructBuilders {
             .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT, Modifier.SEALED)
             .addTypeVariable(T_NAME)
             .addField(String.class, "name", Modifier.FINAL)
-            .addField(StructDefinition.class, "layout", Modifier.FINAL)
+            .addField(DEFINITION_TYPE, "layout", Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder()
                 .addParameter(String.class, "name")
-                .addParameter(StructDefinition.class, "layout")
+                .addParameter(DEFINITION_TYPE, "layout")
                 .addStatement("this.name = name")
                 .addStatement("this.layout = layout")
                 .build())
@@ -86,11 +89,11 @@ public final class GenerateStructBuilders {
 
         var constructor = MethodSpec.constructorBuilder()
             .addParameter(String.class, "name")
-            .addParameter(StructDefinition.class, "layout")
+            .addParameter(DEFINITION_TYPE, "layout")
             .addStatement("super(name, layout)");
 
         for (var field : fields) {
-            var type = ParameterizedTypeName.get(FIELD_NAME, field);
+            var type = ParameterizedTypeName.get(FIELD_NAME, T_NAME, field);
             var name = fieldName(field);
             builder.addField(type, name, Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(type, name).addStatement("this.$L = $L", name, name);
@@ -109,7 +112,8 @@ public final class GenerateStructBuilders {
                         The field's offset and alignment are resolved for the target memory layout.
                         
                         @param name the field name, unique within this structure
-                        @param type the field's reader and layout
+                        @param getter extracts the field value when writing a structure
+                        @param type the field's reader, writer, and layout
                         @param <$L> the field value type
                         @return a new builder including the appended field
                         @throws IllegalArgumentException if a field with the same name already exists
@@ -117,9 +121,10 @@ public final class GenerateStructBuilders {
                 .addModifiers(Modifier.PUBLIC)
                 .addTypeVariable(nextField)
                 .addParameter(String.class, "name")
+                .addParameter(ParameterizedTypeName.get(FUNCTION_NAME, T_NAME, nextField), "getter")
                 .addParameter(ParameterizedTypeName.get(TYPE_SIZED_NAME, nextField), "type")
                 .returns(stageType(arity + 1))
-                .addStatement("var placement = layout.append(name, type)")
+                .addStatement("var placement = layout.append(name, getter, type)")
                 .addStatement("return new $T<>($L)", stageName(arity + 1), String.join(", ", arguments))
                 .build());
         }
@@ -149,10 +154,11 @@ public final class GenerateStructBuilders {
             var reads = fields.stream().map(f -> fieldName(f) + ".read(pointer, resolved)").toList();
             builder.addMethod(MethodSpec.methodBuilder("build")
                 .addJavadoc("""
-                    Builds a structure reader using the supplied constructor.
+                    Builds a structure type using the supplied constructor and field getters.
                     <p>
                     Each read passes the field values to the constructor in declaration order;
-                    padding is not passed.
+                    padding is not passed. Writes obtain field values through the getters and
+                    leave explicit padding and alignment gaps untouched.
                     
                     @param constructor constructs a value from the decoded fields
                     @return a structure type retaining this declaration and its target-specific layout

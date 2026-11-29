@@ -23,10 +23,13 @@ final class LinuxProcess extends Process {
         this.memory = memory;
     }
 
-    static LinuxProcess of(long pid) {
+    static LinuxProcess of(long pid, boolean writable) {
         try {
             var layout = processLayout(pid);
-            var memory = FileChannel.open(Path.of("/proc", Long.toString(pid), "mem"), StandardOpenOption.READ);
+            var options = writable
+                ? new StandardOpenOption[]{StandardOpenOption.READ, StandardOpenOption.WRITE}
+                : new StandardOpenOption[]{StandardOpenOption.READ};
+            var memory = FileChannel.open(Path.of("/proc", Long.toString(pid), "mem"), options);
             return new LinuxProcess(pid, memory, layout);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to open process " + pid, e);

@@ -34,6 +34,44 @@ public record Pointer(Memory memory, long address) {
     }
 
     /**
+     * Reads a pointer from this pointer's address using this memory's pointer size.
+     */
+    public Pointer readPointer() {
+        return memory().readPointer(address);
+    }
+
+    public void writeByte(byte value) {
+        memory().writeByte(address, value);
+    }
+
+    public void writeShort(short value) {
+        memory().writeShort(address, value);
+    }
+
+    public void writeInt(int value) {
+        memory().writeInt(address, value);
+    }
+
+    public void writeLong(long value) {
+        memory().writeLong(address, value);
+    }
+
+    public void writeFloat(float value) {
+        memory().writeFloat(address, value);
+    }
+
+    public void writeDouble(double value) {
+        memory().writeDouble(address, value);
+    }
+
+    /**
+     * Writes the pointer's address using this destination's pointer size.
+     */
+    public void writePointer(Pointer value) {
+        memory().writePointer(address, value);
+    }
+
+    /**
      * Reads a string of {@code length} bytes, truncated at the first NUL if present.
      */
     public String readString(Charset charset, int length) {
@@ -54,8 +92,19 @@ public record Pointer(Memory memory, long address) {
         return memory().readCString(address, maxLength);
     }
 
-    public Pointer deref() {
-        return memory().readPointer(address);
+    /** Writes ISO-8859-1 bytes without a terminator. */
+    public void writeString(String value) {
+        memory().writeString(address, value);
+    }
+
+    /** Writes the encoded string bytes without a terminator. */
+    public void writeString(String value, Charset charset) {
+        memory().writeString(address, value, charset);
+    }
+
+    /** Writes a NUL-terminated ISO-8859-1 string into the existing buffer. */
+    public void writeCString(String value) {
+        memory().writeCString(address, value);
     }
 
     public Pointer add(long byteOffset) {

@@ -27,9 +27,12 @@ final class Win32Process extends Process {
         this.handle = handle;
     }
 
-    static Win32Process of(long pid) {
+    static Win32Process of(long pid, boolean writable) {
+        var access = writable
+            ? Kernel32.PROCESS_VM_READ | Kernel32.PROCESS_QUERY_INFORMATION | Kernel32.PROCESS_VM_WRITE | Kernel32.PROCESS_VM_OPERATION
+            : Kernel32.PROCESS_VM_READ | Kernel32.PROCESS_QUERY_INFORMATION;
         var handle = Kernel32.openProcess(
-            Kernel32.PROCESS_VM_READ | Kernel32.PROCESS_QUERY_INFORMATION,
+            access,
             false,
             Math.toIntExact(pid));
         if (handle.address() == 0L) {
@@ -194,10 +197,10 @@ final class Win32Process extends Process {
     }
 
     private static final Type.Sized<Integer> WORD =
-        Type.SHORT.map(Short::toUnsignedInt);
+        Type.SHORT.map(Short::toUnsignedInt, Integer::shortValue);
 
     private static final Type.Sized<Long> DWORD =
-        Type.INT.map(Integer::toUnsignedLong);
+        Type.INT.map(Integer::toUnsignedLong, Long::intValue);
 
     private static final Type.Sized<String> SECTION_NAME = Type.of(
         pointer -> pointer.readString(StandardCharsets.US_ASCII, 8), 8, 1, "SectionName");
@@ -208,13 +211,13 @@ final class Win32Process extends Process {
         int optionalHeaderSize
     ) {
         static final Type.Sized<NtHeaders> TYPE = Type.<NtHeaders>struct("NtHeaders")
-            .field("signature", Type.INT)           // 0
-            .padding(2)                            // Machine
-            .field("sectionCount", WORD)           // 6
-            .padding(12)                           // Timestamp and symbol-table fields
-            .field("optionalHeaderSize", WORD)     // 20
-            .padding(2)                            // Characteristics
-            .build(NtHeaders::new);                // Size: 24
+            .field("signature", NtHeaders::signature, Type.INT)
+            .padding(2)
+            .field("sectionCount", NtHeaders::sectionCount, WORD)
+            .padding(12)
+            .field("optionalHeaderSize", NtHeaders::optionalHeaderSize, WORD)
+            .padding(2)
+            .build(NtHeaders::new);
     }
 
     private record SectionHeader(
@@ -224,12 +227,12 @@ final class Win32Process extends Process {
         int characteristics
     ) {
         static final Type.Sized<SectionHeader> TYPE = Type.<SectionHeader>struct("SectionHeader")
-            .field("name", SECTION_NAME)           // 0
-            .field("virtualSize", DWORD)           // 8
-            .field("virtualAddress", DWORD)        // 12
-            .padding(20)                          // File data, relocations, line numbers
-            .field("characteristics", Type.INT)    // 36
-            .build(SectionHeader::new);            // Size: 40
+            .field("name", SectionHeader::name, SECTION_NAME)
+            .field("virtualSize", SectionHeader::virtualSize, DWORD)
+            .field("virtualAddress", SectionHeader::virtualAddress, DWORD)
+            .padding(20)
+            .field("characteristics", SectionHeader::characteristics, Type.INT)
+            .build(SectionHeader::new);
 
         private Set<Permission> mapCharacteristicsToPermissions() {
             var permissions = EnumSet.noneOf(Permission.class);
@@ -248,7 +251,9 @@ final class Win32Process extends Process {
 
     private static final class Kernel32 {
         // OpenProcess
+        static final int PROCESS_VM_OPERATION = 0x08;
         static final int PROCESS_VM_READ = 0x10;
+        static final int PROCESS_VM_WRITE = 0x20;
         static final int PROCESS_QUERY_INFORMATION = 0x0400;
 
         // IsWow64Process2

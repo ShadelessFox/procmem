@@ -216,9 +216,9 @@ public abstract class Memory {
      *
      * @param address   the absolute address of the string
      * @param maxLength the byte limit, including the NUL terminator
-     * @throws IllegalArgumentException if {@code maxLength} is not positive
+     * @throws IllegalArgumentException  if {@code maxLength} is not positive
      * @throws IndexOutOfBoundsException if the starting address is outside this view
-     * @throws IllegalStateException if no NUL is found before the limit or view boundary
+     * @throws IllegalStateException     if no NUL is found before the limit or view boundary
      */
     public final String readCString(long address, int maxLength) {
         if (maxLength <= 0) {
@@ -231,14 +231,6 @@ public abstract class Memory {
             throw new IllegalStateException("No NUL terminator within %d bytes at %#x".formatted(length, address));
         }
         return value;
-    }
-
-    private static int terminatorWidth(Charset charset) {
-        return (switch (charset.name()) {
-            case "UTF-16", "UTF-16BE", "UTF-16LE" -> 2;
-            case "UTF-32", "UTF-32BE", "UTF-32LE" -> 4;
-            default -> 1;
-        });
     }
 
     private static int findTerminator(ByteBuffer buffer, int width) {
@@ -364,14 +356,53 @@ public abstract class Memory {
     public final void writePointer(long address, Pointer pointer) {
         writeAddress(address, pointer.address());
     }
+
+    /**
+     * Writes a string using the ISO-8859-1 charset. The string is not NUL-terminated.
+     */
+    public final void writeString(long address, String value) {
+        writeString(address, value, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * Writes a string using the specified charset. The string is not NUL-terminated.
+     */
+    public final void writeString(long address, String value, Charset charset) {
+        var buffer = ByteBuffer.wrap(value.getBytes(charset));
+        write(address, buffer);
+        if (buffer.hasRemaining()) {
+            throw new IllegalStateException("Incomplete string write at %#x".formatted(address));
+        }
+    }
+
+    /**
+     * Writes a NUL-terminated string using the ISO-8859-1 charset.
+     */
+    public final void writeCString(long address, String value) {
+        int index = value.indexOf('\0');
+        if (index >= 0) {
+            throw new IllegalArgumentException("String contains NUL character at index " + index);
+        }
+        writeString(address, value.concat("\0"));
+    }
     // endregion
 
+    // region Helpers
     private void checkRange(long address, long length) {
         if (address < base) {
             throw new IndexOutOfBoundsException("Address %#x is below memory base %#x".formatted(address, base));
         }
         Objects.checkFromIndexSize(address - base, length, size);
     }
+
+    private static int terminatorWidth(Charset charset) {
+        return (switch (charset.name()) {
+            case "UTF-16", "UTF-16BE", "UTF-16LE" -> 2;
+            case "UTF-32", "UTF-32BE", "UTF-32LE" -> 4;
+            default -> 1;
+        });
+    }
+    // endregion
 
     /**
      * Creates a {@link Pointer} representing the specified address in this memory block.

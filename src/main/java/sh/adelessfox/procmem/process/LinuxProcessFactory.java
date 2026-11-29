@@ -5,7 +5,7 @@ package sh.adelessfox.procmem.process;
 
 final class LinuxProcessFactory implements ProcessFactory {
     @Override
-    public Process open(long pid) {
-        return LinuxProcess.of(pid);
+    public Process open(long pid, boolean writable) {
+        return LinuxProcess.of(pid, writable);
     }
 }

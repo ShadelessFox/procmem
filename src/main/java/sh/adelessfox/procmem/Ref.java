@@ -23,6 +23,15 @@ public record Ref<T>(Type<T> type, Pointer pointer) {
         return type.read(pointer);
     }
 
+    /**
+     * Writes the value of type {@code T} to memory at the pointer's address.
+     *
+     * @param value the value to write to memory
+     */
+    public void write(T value) {
+        type.write(pointer, value);
+    }
+
     public Slice<T> slice(int length) {
         if (!(type instanceof Type.Sized<T> sized)) {
             throw new IllegalArgumentException("Type must be sized to create a slice");

@@ -17,12 +17,12 @@ import java.util.function.Function;
 /**
  * An immutable structure declaration, including fields and explicit padding in declaration order.
  */
-public final class StructDefinition {
+public final class StructDefinition<T> {
     private final String name;
-    private final List<StructMember> members;
+    private final List<StructMember<T>> members;
     private final ConcurrentHashMap<MemoryLayout, StructLayout> layouts = new ConcurrentHashMap<>();
 
-    private StructDefinition(String name, List<StructMember> members) {
+    private StructDefinition(String name, List<StructMember<T>> members) {
         this.name = name;
         this.members = List.copyOf(members);
     }
@@ -30,8 +30,8 @@ public final class StructDefinition {
     /**
      * Creates a new structure builder.
      */
-    public static Builder builder(String name) {
-        return new Builder(name);
+    public static <T> Builder<T> builder(String name) {
+        return new Builder<>(name);
     }
 
     /**
@@ -44,14 +44,16 @@ public final class StructDefinition {
     /**
      * Returns the members in declaration order.
      */
-    public List<StructMember> members() {
+    public List<StructMember<T>> members() {
         return members;
     }
 
     /**
      * Binds this definition to a Java value reader.
+     * <p>
+     * Writes use the registered field getters. A field without a getter makes the type read-only.
      */
-    public <T> StructType<T> bind(Function<StructReader, T> reader) {
+    public StructType<T> bind(Function<StructReader, T> reader) {
         return build((pointer, resolved) -> reader.apply(new StructReader(pointer, resolved)));
     }
 
@@ -62,35 +64,54 @@ public final class StructDefinition {
         return layouts.computeIfAbsent(target, this::resolveLayout);
     }
 
-    static StructDefinition empty(String name) {
-        return new StructDefinition(name, List.of());
+    static <T> StructDefinition<T> empty(String name) {
+        return new StructDefinition<>(name, List.of());
     }
 
-    <T> Placement<T> append(String name, Type.Sized<T> type) {
+    <F> Placement<T, F> append(String name, Type.Sized<F> type) {
+        return append(name, null, type);
+    }
+
+    <F> Placement<T, F> append(String name, Function<T, F> getter, Type.Sized<F> type) {
         for (var member : members) {
-            if (member instanceof StructMember.Field<?> field && field.name().equals(name)) {
+            if (member instanceof StructMember.Field<T, ?> field && field.name().equals(name)) {
                 throw new IllegalArgumentException("Duplicate field: " + name);
             }
         }
-        var field = new StructMember.Field<>(members.size(), this.name, name, type);
+        var field = new StructMember.Field<>(members.size(), this.name, name, type, getter);
         return new Placement<>(append(field), field);
     }
 
-    StructDefinition padding(long bytes) {
+    StructDefinition<T> padding(long bytes) {
         if (bytes < 0) {
             throw new IllegalArgumentException("padding must be non-negative");
         }
-        return bytes == 0 ? this : append(new StructMember.Padding(bytes));
+        return bytes == 0 ? this : append(new StructMember.Padding<>(bytes));
     }
 
-    private StructDefinition append(StructMember member) {
+    private StructDefinition<T> append(StructMember<T> member) {
         var copy = new ArrayList<>(members);
         copy.add(member);
-        return new StructDefinition(name, copy);
+        return new StructDefinition<>(name, copy);
     }
 
-    <T> StructType<T> build(BiFunction<Pointer, StructLayout, T> reader) {
-        return new StructType<>(this, reader);
+    StructType<T> build(BiFunction<Pointer, StructLayout, T> reader) {
+        return new StructType<>(this, reader, this::write);
+    }
+
+    private void write(Pointer pointer, T value) {
+        // Reject reader-only declarations before any field is modified.
+        for (var member : members) {
+            if (member instanceof StructMember.Field<T, ?> field && field.getter().isEmpty()) {
+                throw new UnsupportedOperationException("No getter for field " + field);
+            }
+        }
+        var resolved = resolve(pointer.layout());
+        for (var member : members) {
+            if (member instanceof StructMember.Field<T, ?> field) {
+                field.write(pointer, resolved, value);
+            }
+        }
     }
 
     private StructLayout resolveLayout(MemoryLayout target) {
@@ -99,14 +120,14 @@ public final class StructDefinition {
         var resolved = new ArrayList<StructLayout.Member>();
         for (var member : members) {
             switch (member) {
-                case StructMember.Field<?> field -> {
+                case StructMember.Field<T, ?> field -> {
                     var layout = field.type().layout(target);
                     long offset = align(end, layout.alignment());
                     resolved.add(new StructLayout.Member(field, offset, layout));
                     end = Math.addExact(offset, layout.size());
                     alignment = Math.max(alignment, layout.alignment());
                 }
-                case StructMember.Padding padding -> {
+                case StructMember.Padding<T> padding -> {
                     resolved.add(new StructLayout.Member(padding, end, new TypeLayout(padding.bytes(), 1)));
                     end = Math.addExact(end, padding.bytes());
                 }
@@ -120,23 +141,34 @@ public final class StructDefinition {
         return remainder == 0 ? value : Math.addExact(value, alignment - remainder);
     }
 
-    record Placement<T>(StructDefinition layout, StructMember.Field<T> field) {
+    record Placement<T, F>(StructDefinition<T> layout, StructMember.Field<T, F> field) {
     }
 
     /**
      * A mutable declaration builder; built definitions are immutable snapshots.
      */
-    public static final class Builder {
-        private StructDefinition definition;
+    public static final class Builder<T> {
+        private StructDefinition<T> definition;
 
         private Builder(String name) {
             definition = empty(name);
         }
 
         /**
-         * Appends a field and returns its typed handle.
+         * Appends a field with a getter for writing and returns its typed handle.
          */
-        public <T> StructMember.Field<T> field(String name, Type.Sized<T> type) {
+        public <F> StructMember.Field<T, F> field(String name, Function<T, F> getter, Type.Sized<F> type) {
+            var placement = definition.append(name, getter, type);
+            definition = placement.layout();
+            return placement.field();
+        }
+
+        /**
+         * Appends a read-only field and returns its typed handle.
+         * <p>
+         * A definition containing a field without a getter cannot be written.
+         */
+        public <F> StructMember.Field<T, F> field(String name, Type.Sized<F> type) {
             var placement = definition.append(name, type);
             definition = placement.layout();
             return placement.field();
@@ -145,7 +177,7 @@ public final class StructDefinition {
         /**
          * Appends explicit padding.
          */
-        public Builder padding(long bytes) {
+        public Builder<T> padding(long bytes) {
             definition = definition.padding(bytes);
             return this;
         }
@@ -153,7 +185,7 @@ public final class StructDefinition {
         /**
          * Returns the current definition snapshot.
          */
-        public StructDefinition build() {
+        public StructDefinition<T> build() {
             return definition;
         }
     }

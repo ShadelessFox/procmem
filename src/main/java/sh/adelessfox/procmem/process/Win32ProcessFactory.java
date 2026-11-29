@@ -5,7 +5,7 @@ package sh.adelessfox.procmem.process;
 
 final class Win32ProcessFactory implements ProcessFactory {
     @Override
-    public Process open(long pid) {
-        return Win32Process.of(pid);
+    public Process open(long pid, boolean writable) {
+        return Win32Process.of(pid, writable);
     }
 }

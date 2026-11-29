@@ -39,6 +39,18 @@ public record Slice<T>(Type.Sized<T> type, Pointer pointer, int length) implemen
     }
 
     /**
+     * Writes the element at the specified index in the slice.
+     *
+     * @param index the index of the element to write
+     * @param value the value to write to memory
+     */
+    public void write(int index, T value) {
+        Objects.checkIndex(index, length);
+        var stride = stride();
+        type.write(pointer.add(Math.multiplyExact(index, stride)), value);
+    }
+
+    /**
      * Returns the total size of the slice in bytes.
      *
      * @return the total size of the slice in bytes

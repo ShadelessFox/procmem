@@ -39,27 +39,50 @@ public abstract sealed class Process
     }
 
     /**
-     * Opens a process for its PID.
+     * Opens a process for reading by its PID.
      *
      * @param pid the PID of the process to open
      * @return the opened process
      */
     public static Process open(long pid) {
-        var factory = ProcessFactory.get();
-        return factory.open(pid);
+        return open(pid, false);
     }
 
     /**
-     * Attempts to open a new process for its module name.
+     * Opens a process for reading and, optionally, writing.
+     * Requesting write access may require additional operating-system privileges.
+     *
+     * @param pid the PID of the process to open
+     * @param writable whether to request memory write access in addition to read access
+     * @return the opened process
+     */
+    public static Process open(long pid, boolean writable) {
+        var factory = ProcessFactory.get();
+        return factory.open(pid, writable);
+    }
+
+    /**
+     * Attempts to open a process for reading by its module name.
      *
      * @param name the name of the process to open
      * @return an {@link Optional} containing the opened process if found, or an empty {@link Optional} if not found
      */
     public static Optional<Process> open(String name) {
+        return open(name, false);
+    }
+
+    /**
+     * Attempts to open a process by its module name with optional memory write access.
+     *
+     * @param name the name of the process to open
+     * @param writable whether to request memory write access in addition to read access
+     * @return the opened process, or empty if no matching process was found
+     */
+    public static Optional<Process> open(String name, boolean writable) {
         var ignoreCase = Platform.current() == Platform.WINDOWS;
         var pid = find(name, ignoreCase);
         return pid.stream()
-            .mapToObj(Process::open)
+            .mapToObj(pidValue -> open(pidValue, writable))
             .findFirst();
     }
 

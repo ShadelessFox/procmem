@@ -16,5 +16,5 @@ sealed interface ProcessFactory
         };
     }
 
-    Process open(long pid);
+    Process open(long pid, boolean writable);
 }
