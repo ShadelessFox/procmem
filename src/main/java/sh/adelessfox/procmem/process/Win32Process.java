@@ -207,7 +207,7 @@ final class Win32Process extends Process {
         int sectionCount,
         int optionalHeaderSize
     ) {
-        static final Type.Sized<NtHeaders> TYPE = Type.struct("NtHeaders")
+        static final Type.Sized<NtHeaders> TYPE = Type.<NtHeaders>struct("NtHeaders")
             .field("signature", Type.INT)           // 0
             .padding(2)                            // Machine
             .field("sectionCount", WORD)           // 6
@@ -223,7 +223,7 @@ final class Win32Process extends Process {
         long virtualAddress,
         int characteristics
     ) {
-        static final Type.Sized<SectionHeader> TYPE = Type.struct("SectionHeader")
+        static final Type.Sized<SectionHeader> TYPE = Type.<SectionHeader>struct("SectionHeader")
             .field("name", SECTION_NAME)           // 0
             .field("virtualSize", DWORD)           // 8
             .field("virtualAddress", DWORD)        // 12

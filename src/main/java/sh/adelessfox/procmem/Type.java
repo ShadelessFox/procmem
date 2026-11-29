@@ -3,7 +3,7 @@
 
 package sh.adelessfox.procmem;
 
-import sh.adelessfox.procmem.struct.StructBuilder0;
+import sh.adelessfox.procmem.struct.StructBuilder;
 
 import java.util.Optional;
 import java.util.function.Function;
@@ -130,7 +130,7 @@ public abstract class Type<T> {
      * {@snippet lang = java:
      * record MyStruct(int a, long b) {}
      *
-     * Type.Sized<MyStruct> myStructType = Type.struct("MyStruct")
+     * Type.Sized<MyStruct> myStructType = Type.<MyStruct>struct("MyStruct")
      *     .field("a", Type.INT)
      *     .padding(4) // optional padding
      *     .field("b", Type.LONG)
@@ -144,10 +144,11 @@ public abstract class Type<T> {
      * for each field, which can be error-prone and tedious.
      *
      * @param name the name of the struct type
-     * @return a new {@link StructBuilder0} to build the struct type
+     * @param <T> the constructed value type; specify it explicitly when chaining field declarations
+     * @return a new {@link StructBuilder.Fields0 builder} to build the struct type
      */
-    public static StructBuilder0 struct(String name) {
-        return StructBuilder0.create(name);
+    public static <T> StructBuilder.Fields0<T> struct(String name) {
+        return StructBuilder.of(name);
     }
 
     /**
