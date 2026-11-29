@@ -25,8 +25,8 @@ public final class GenerateStructBuilders {
     private static final ClassName STRUCT_TYPE_NAME = ClassName.get(StructType.class);
     private static final ClassName TYPE_SIZED_NAME = ClassName.get(Type.Sized.class);
     private static final ClassName FUNCTION_NAME = ClassName.get(Function.class);
-    private static final TypeName DEFINITION_TYPE = ParameterizedTypeName.get(ClassName.get(StructDefinition.class), T_NAME);
     private static final TypeVariableName T_NAME = TypeVariableName.get("T");
+    private static final TypeName DEFINITION_TYPE = ParameterizedTypeName.get(ClassName.get(StructDefinition.class), T_NAME);
 
     static void main(String[] args) throws IOException {
         if (args.length > 1) {
