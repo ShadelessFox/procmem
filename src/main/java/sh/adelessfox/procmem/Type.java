@@ -244,14 +244,14 @@ public abstract class Type<T> {
     /**
      * Maps read values. The resulting type is read-only.
      */
-    public <R> Type<R> map(Function<? super T, ? extends R> mapper) {
+    public <U> Type<U> map(Function<? super T, ? extends U> mapper) {
         return Type.of(p -> mapper.apply(read(p)), toString());
     }
 
     /**
      * Maps decoded values with {@code forward} and converts values back with {@code reverse} before writing.
      */
-    public <R> Type<R> map(Function<? super T, ? extends R> forward, Function<? super R, ? extends T> reverse) {
+    public <U> Type<U> map(Function<? super T, ? extends U> forward, Function<? super U, ? extends T> reverse) {
         return Type.of(p -> forward.apply(read(p)), (p, value) -> write(p, reverse.apply(value)), toString());
     }
 
