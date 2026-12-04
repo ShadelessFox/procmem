@@ -54,7 +54,7 @@ public sealed interface StructMember<T> {
             try {
                 return type.read(pointer.add(offset));
             } catch (Exception e) {
-                throw new IllegalStateException("Failed to read field " + struct + '.' + name + ": " + e.getMessage(), e);
+                throw new IllegalStateException("Failed to read field " + struct + '.' + name + " at " + pointer + ": " + e.getMessage(), e);
             }
         }
 
@@ -66,7 +66,7 @@ public sealed interface StructMember<T> {
             try {
                 type.write(pointer.add(offset), getter.apply(value));
             } catch (Exception e) {
-                throw new IllegalStateException("Failed to write field " + struct + '.' + name + ": " + e.getMessage(), e);
+                throw new IllegalStateException("Failed to write field " + struct + '.' + name + " at " + pointer + ": " + e.getMessage(), e);
             }
         }
 

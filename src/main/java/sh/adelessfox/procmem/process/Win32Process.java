@@ -14,17 +14,24 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 import static java.lang.foreign.ValueLayout.*;
 
 final class Win32Process extends Process {
+    private static final int BUFFER_SIZE = 0x8000;
+
     private final MemorySegment handle;
+    private final Arena arena;
+    private final MemorySegment buffer;
 
     private Win32Process(long pid, MemorySegment handle, MemoryLayout layout) {
         super(pid, layout);
         this.handle = handle;
+        this.arena = Arena.ofShared();
+        this.buffer = arena.allocate(BUFFER_SIZE);
     }
 
     static Win32Process of(long pid, boolean writable) {
@@ -154,12 +161,18 @@ final class Win32Process extends Process {
 
     @Override
     void read(long address, ByteBuffer dst) {
-        Kernel32.readProcessMemory(handle, MemorySegment.ofAddress(address), dst, dst.remaining(), MemorySegment.NULL);
+        int length = Math.toIntExact(Math.min(dst.remaining(), buffer.byteSize()));
+        Kernel32.readProcessMemory(handle, MemorySegment.ofAddress(address), buffer, length);
+        dst.put(buffer.asSlice(0, length).asByteBuffer());
     }
 
     @Override
     void write(long address, ByteBuffer src) {
-        Kernel32.writeProcessMemory(handle, MemorySegment.ofAddress(address), src, src.remaining(), MemorySegment.NULL);
+        int length = Math.toIntExact(Math.min(src.remaining(), buffer.byteSize()));
+        int position = src.position();
+        buffer.asSlice(0, length).asByteBuffer().put(src.slice(position, length));
+        Kernel32.writeProcessMemory(handle, MemorySegment.ofAddress(address), buffer, length);
+        src.position(position + length);
     }
 
     @Override
@@ -168,6 +181,8 @@ final class Win32Process extends Process {
             Kernel32.closeHandle(handle);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to close process %d".formatted(pid), e);
+        } finally {
+            arena.close();
         }
     }
 
@@ -301,6 +316,9 @@ final class Win32Process extends Process {
         static final StructLayout captureStateLayout = Linker.Option.captureStateLayout();
         static final VarHandle captureStateLayout_getLastError = captureStateLayout.varHandle(groupElement("GetLastError"));
 
+        private static final ThreadLocal<MemorySegment> CALL_STATE =
+            ThreadLocal.withInitial(() -> Arena.ofAuto().allocate(captureStateLayout));
+
         record ModuleEntry32W(MemorySegment segment) {
             static ModuleEntry32W allocate(SegmentAllocator allocator) {
                 var segment = allocator.allocate(1080);
@@ -408,113 +426,91 @@ final class Win32Process extends Process {
         static MemorySegment openProcess(int desiredAccess, boolean inheritHandle, int processId) {
             return checked(
                 "OpenProcess",
-                (_, cs) -> (MemorySegment) openProcess.invokeExact(cs, desiredAccess, inheritHandle ? 1 : 0, processId),
+                cs -> (MemorySegment) openProcess.invokeExact(cs, desiredAccess, inheritHandle ? 1 : 0, processId),
                 handle -> handle.address() != 0L);
         }
 
         static void closeHandle(MemorySegment handle) {
             checked(
                 "CloseHandle",
-                (_, cs) -> (int) closeHandle.invokeExact(cs, handle),
+                cs -> (int) closeHandle.invokeExact(cs, handle),
                 result -> result != 0);
         }
 
         static void readProcessMemory(
             MemorySegment process,
             MemorySegment address,
-            ByteBuffer buffer,
-            long size,
-            MemorySegment numberOfBytesRead
+            MemorySegment dst,
+            long size
         ) {
             checked(
                 "ReadProcessMemory",
-                (arena, cs) -> {
-                    var segment = arena.allocate(buffer.remaining());
-                    var result = (int) readProcessMemory.invokeExact(cs, process, address, segment, size, numberOfBytesRead);
-                    if (result != 0) {
-                        buffer.put(segment.asByteBuffer());
-                    }
-                    return result;
-                },
+                cs -> (int) readProcessMemory.invokeExact(cs, process, address, dst, size, MemorySegment.NULL),
                 result -> result != 0);
         }
 
         static void writeProcessMemory(
             MemorySegment process,
             MemorySegment address,
-            ByteBuffer buffer,
-            long size,
-            MemorySegment numberOfBytesWritten
+            MemorySegment src,
+            long size
         ) {
             checked(
                 "WriteProcessMemory",
-                (arena, cs) -> {
-                    var segment = arena.allocate(buffer.remaining());
-                    segment.asByteBuffer().put(buffer.duplicate());
-                    int result = (int) writeProcessMemory.invokeExact(cs, process, address, segment, size, numberOfBytesWritten);
-                    if (result != 0) {
-                        buffer.position(buffer.limit());
-                    }
-                    return result;
-                },
+                cs -> (int) writeProcessMemory.invokeExact(cs, process, address, src, size, MemorySegment.NULL),
                 result -> result != 0);
         }
 
         static void isWow64Process2(MemorySegment process, MemorySegment processMachine, MemorySegment nativeMachine) {
             checked(
                 "IsWow64Process2",
-                (_, cs) -> (int) isWow64Process2.invokeExact(cs, process, processMachine, nativeMachine),
+                cs -> (int) isWow64Process2.invokeExact(cs, process, processMachine, nativeMachine),
                 result -> result != 0);
         }
 
         static MemorySegment createToolhelp32Snapshot(int flags, int processId) {
             return checked(
                 "CreateToolhelp32Snapshot",
-                (_, cs) -> (MemorySegment) createToolhelp32Snapshot.invokeExact(cs, flags, processId),
+                cs -> (MemorySegment) createToolhelp32Snapshot.invokeExact(cs, flags, processId),
                 handle -> handle.address() != INVALID_HANDLE_VALUE);
         }
 
         static boolean module32FirstW(MemorySegment snapshot, ModuleEntry32W moduleEntry) {
             return checked(
                 "Module32FirstW",
-                (_, cs) -> (int) module32FirstW.invokeExact(cs, snapshot, moduleEntry.segment) != 0,
+                cs -> (int) module32FirstW.invokeExact(cs, snapshot, moduleEntry.segment) != 0,
                 _ -> true);
         }
 
         static boolean module32NextW(MemorySegment snapshot, ModuleEntry32W moduleEntry) {
             return checked(
                 "Module32NextW",
-                (_, cs) -> (int) module32NextW.invokeExact(cs, snapshot, moduleEntry.segment) != 0,
+                cs -> (int) module32NextW.invokeExact(cs, snapshot, moduleEntry.segment) != 0,
                 _ -> true);
         }
 
-        static boolean virtualQueryEx(MemorySegment process, long address, MemoryBasicInformation information) {
-            try (var arena = Arena.ofConfined()) {
-                var cs = arena.allocate(captureStateLayout);
-                long returned;
-                try {
-                    returned = (long) virtualQueryEx.invokeExact(
-                        cs,
-                        process,
-                        MemorySegment.ofAddress(address),
-                        information.segment(),
-                        information.segment().byteSize());
-                } catch (Throwable e) {
-                    throw new AssertionError(e);
-                }
-                if (returned == 0) {
-                    int error = (int) captureStateLayout_getLastError.get(cs, 0L);
-                    if (error == ERROR_INVALID_PARAMETER) {
-                        // With a valid handle and buffer, the address is past the target's address space
-                        return false;
-                    }
-                    throw new IllegalStateException("VirtualQueryEx failed at %#x: %#x".formatted(address, error));
-                }
-                if (returned != information.segment().byteSize()) {
-                    throw new IllegalStateException("VirtualQueryEx returned an unexpected information size: " + returned);
-                }
-                return true;
+        static boolean virtualQueryEx(
+            MemorySegment process,
+            long address,
+            MemoryBasicInformation information
+        ) {
+            long returned = checked(
+                "VirtualQueryEx at %#x".formatted(address),
+                cs -> (long) virtualQueryEx.invokeExact(
+                    cs,
+                    process,
+                    MemorySegment.ofAddress(address),
+                    information.segment(),
+                    information.segment().byteSize()),
+                (result, error) -> result != 0 || error == ERROR_INVALID_PARAMETER);
+
+            if (returned == 0) {
+                return false;
             }
+            if (returned != information.segment().byteSize()) {
+                throw new IllegalStateException("VirtualQueryEx returned an unexpected information size: " + returned);
+            }
+            return true;
         }
 
         private static <T> T checked(
@@ -522,28 +518,34 @@ final class Win32Process extends Process {
             Callback<T> callback,
             Predicate<T> succeeded
         ) {
-            try (var arena = Arena.ofConfined()) {
-                var cs = arena.allocate(captureStateLayout);
+            return checked(function, callback, (result, _) -> succeeded.test(result));
+        }
 
-                T result;
-                try {
-                    result = callback.invoke(arena, cs);
-                } catch (Throwable e) {
-                    throw new AssertionError(e);
-                }
+        private static <T> T checked(
+            String function,
+            Callback<T> callback,
+            BiPredicate<T, Integer> accepted
+        ) {
+            var cs = CALL_STATE.get();
 
-                if (!succeeded.test(result)) {
-                    var error = (int) captureStateLayout_getLastError.get(cs, 0L);
-                    throw new IllegalStateException("%s failed: %#x".formatted(function, error));
-                }
-
-                return result;
+            T result;
+            try {
+                result = callback.invoke(cs);
+            } catch (Throwable e) {
+                throw new AssertionError(e);
             }
+
+            var lastError = (int) captureStateLayout_getLastError.get(cs, 0L);
+            if (!accepted.test(result, lastError)) {
+                throw new IllegalStateException("%s failed: %#x".formatted(function, lastError));
+            }
+
+            return result;
         }
 
         @FunctionalInterface
         interface Callback<T> {
-            T invoke(Arena arena, MemorySegment cs) throws Throwable;
+            T invoke(MemorySegment cs) throws Throwable;
         }
     }
 }

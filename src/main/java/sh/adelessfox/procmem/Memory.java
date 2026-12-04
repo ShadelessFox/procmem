@@ -76,8 +76,14 @@ public abstract class Memory {
         if (dst.isReadOnly()) {
             throw new ReadOnlyBufferException();
         }
-        if (dst.hasRemaining()) {
+        while (dst.hasRemaining()) {
+            int position = dst.position();
             readImpl(address, dst);
+            int read = dst.position() - position;
+            if (read <= 0) {
+                throw new IllegalStateException("No bytes read at %#x".formatted(address));
+            }
+            address += read;
         }
     }
 
@@ -260,8 +266,14 @@ public abstract class Memory {
      */
     public final void write(long address, ByteBuffer src) {
         checkRange(address, src.remaining());
-        if (src.hasRemaining()) {
+        while (src.hasRemaining()) {
+            int position = src.position();
             writeImpl(address, src);
+            int written = src.position() - position;
+            if (written <= 0) {
+                throw new IllegalStateException("No bytes written at %#x".formatted(address));
+            }
+            address += written;
         }
     }
 
